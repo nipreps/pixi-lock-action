@@ -1,0 +1,39 @@
+name: Test
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: prefix-dev/setup-pixi@9936258fee697aff89b3fed6ca1f80a382ef694e # v0.11.3
+        with:
+          # Bump with check/action.yml and the README inputs table
+          pixi-version: v0.85.0
+          locked: true
+      - name: Run test suite
+        run: pixi run test
+        timeout-minutes: 15
+
+  tools:
+    runs-on: ubuntu-slim
+    steps:
+      - name: Check tools used by the actions
+        run: |
+          for t in git gh jq unzip base64; do command -v "$t" || exit 1; done
+          git --version; gh --version; jq --version
+        timeout-minutes: 5
