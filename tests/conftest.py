@@ -16,7 +16,10 @@ SCRIPTS = ROOT / "scripts"
 _TRACE_FD, _TRACE_PATH = tempfile.mkstemp(prefix="pixi-lock-action-trace-")
 
 _TRACE_LINE = re.compile(r"^\++(/.+\.sh):(\d+): ")
-_NOT_EXECUTABLE = re.compile(r"^\s*(#.*|then|else|fi|do|done|esac|;;|\{|\})?\s*$")
+# Case labels (``name)``) are never traced by xtrace, so they do not count.
+_NOT_EXECUTABLE = re.compile(
+    r"^\s*(#.*|then|else|fi|do|done|esac|;;|\{|\}|[^\s()]+\))?\s*$"
+)
 
 
 def run_script(
