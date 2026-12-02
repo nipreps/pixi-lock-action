@@ -71,6 +71,14 @@ def test_entry_names_not_logged(artifact):
     assert "pwned" not in _combined(result)
 
 
+def test_not_a_zip(artifact):
+    zip_path, patch, output = artifact()
+    zip_path.write_text("not a zip")
+    result = _validate_artifact(zip_path, patch, output)
+    assert result.returncode == 1
+    assert "::error::" in result.stdout
+
+
 @pytest.mark.parametrize("number", ["abc", "12345678901", "", "1;id"])
 def test_pr_number(artifact, number):
     result = _validate_artifact(*artifact({PATCH_NAME: "x", "pr-number": number}))

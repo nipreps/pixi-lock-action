@@ -100,6 +100,7 @@ def _push_side(repo: Path, head: str, patch_dir: Path, pixi_env: dict[str, str])
     fresh = patch_dir.parent / "fresh"
     git(patch_dir.parent, "clone", "-q", str(repo), str(fresh))
     git(fresh, "checkout", "-q", head)
+    git(fresh, "config", "commit.gpgsign", "false")  # the sandbox's global config signs
     result = run_script(
         "apply-patch.sh",
         str(patch),
