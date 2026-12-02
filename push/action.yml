@@ -1,0 +1,78 @@
+name: Pixi lock push
+description: >-
+  Push the pixi.lock patch produced by the check action to the pull request
+  branch. The artifact is untrusted: it is validated, nothing from the pull
+  request is run, and only the patch's diff is used.
+inputs:
+  bot-name:
+    description: Git author and committer name for the lock update commit.
+    default: github-actions[bot]
+  bot-email:
+    description: Git author and committer email for the lock update commit.
+    default: 41898282+github-actions[bot]@users.noreply.github.com
+runs:
+  using: composite
+  steps:
+    # The PR checkout below can replace the workspace, which may hold this
+    # action; run the scripts from a copy made beforehand.
+    - name: Copy scripts
+      shell: bash
+      run: cp -r "$GITHUB_ACTION_PATH/../scripts" "$RUNNER_TEMP/pixi-lock-action-scripts"
+    - name: Check trigger
+      shell: bash
+      env:
+        RUN_EVENT: ${{ github.event.workflow_run.event }}
+      run: bash "$RUNNER_TEMP/pixi-lock-action-scripts/check-trigger.sh" push
+    - name: Download lockfile patch
+      id: download
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        RUN_ID: ${{ github.event.workflow_run.id }}
+      run: bash "$RUNNER_TEMP/pixi-lock-action-scripts/download-artifact.sh" "$RUNNER_TEMP/pixi-lock.zip"
+    - name: Validate artifact
+      id: artifact
+      if: steps.download.outputs.found == 'true'
+      shell: bash
+      run: bash "$RUNNER_TEMP/pixi-lock-action-scripts/validate-artifact.sh" "$RUNNER_TEMP/pixi-lock.zip" "$RUNNER_TEMP/pixi-lock.patch"
+    - name: Fetch pull request
+      if: steps.download.outputs.found == 'true'
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        PR_NUMBER: ${{ steps.artifact.outputs.pr_number }}
+      run: gh api "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER" > "$RUNNER_TEMP/pr.json"
+    - name: Validate pull request
+      id: pr
+      if: steps.download.outputs.found == 'true'
+      shell: bash
+      env:
+        RUN_HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+        RUN_HEAD_REPO: ${{ github.event.workflow_run.head_repository.full_name }}
+        RUN_HEAD_BRANCH: ${{ github.event.workflow_run.head_branch }}
+        PR_NUMBER: ${{ steps.artifact.outputs.pr_number }}
+      run: bash "$RUNNER_TEMP/pixi-lock-action-scripts/validate-pr.sh" "$RUNNER_TEMP/pr.json"
+    - name: Checkout pull request
+      if: steps.pr.outputs.push == 'true'
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        ref: ${{ github.event.workflow_run.head_sha }}
+        persist-credentials: false
+        allow-unsafe-pr-checkout: true # zizmor: ignore[unsafe-checkout]
+    - name: Apply lockfile patch
+      if: steps.pr.outputs.push == 'true'
+      shell: bash
+      env:
+        HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+        BOT_NAME: ${{ inputs.bot-name }}
+        BOT_EMAIL: ${{ inputs.bot-email }}
+      run: bash "$RUNNER_TEMP/pixi-lock-action-scripts/apply-patch.sh" "$RUNNER_TEMP/pixi-lock.patch"
+    - name: Push lockfile commit
+      if: steps.pr.outputs.push == 'true'
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        CLONE_URL: ${{ steps.pr.outputs.clone_url }}
+        HEAD_REF: ${{ steps.pr.outputs.head_ref }}
+        HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+      run: bash "$RUNNER_TEMP/pixi-lock-action-scripts/push.sh"
