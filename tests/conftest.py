@@ -52,6 +52,14 @@ def run_script(
     )
 
 
+def git(repo: Path, *args: str) -> str:
+    """Run git in ``repo`` (ignoring ``GIT_*`` variables) and return stripped stdout."""
+    env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+    return subprocess.run(
+        ["git", *args], cwd=repo, env=env, check=True, capture_output=True, text=True
+    ).stdout.strip()
+
+
 def read_outputs(path: Path) -> dict[str, str]:
     """Parse ``key=value`` lines written to ``$GITHUB_OUTPUT``."""
     outputs = {}
