@@ -1,0 +1,63 @@
+name: Pixi lock check
+description: >-
+  Check that pixi.lock is up to date for a pull request. A stale lock is
+  regenerated and uploaded as a patch artifact for the push action to commit.
+inputs:
+  pixi-version:
+    description: Version of pixi to install.
+    # Bump with .github/workflows/test.yml and the README inputs table
+    default: v0.85.0
+  bot-name:
+    description: Git author and committer name for the lock update commit.
+    default: github-actions[bot]
+  bot-email:
+    description: Git author and committer email for the lock update commit.
+    default: 41898282+github-actions[bot]@users.noreply.github.com
+runs:
+  using: composite
+  steps:
+    - name: Check trigger
+      shell: bash
+      run: bash "$GITHUB_ACTION_PATH/../scripts/check-trigger.sh" check
+    - name: Checkout pull request
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        ref: ${{ github.event.pull_request.head.sha }}
+        persist-credentials: false
+    - name: Set up pixi
+      uses: prefix-dev/setup-pixi@9936258fee697aff89b3fed6ca1f80a382ef694e # v0.11.3
+      with:
+        pixi-version: ${{ inputs.pixi-version }}
+        run-install: false
+    - name: Check lockfile
+      id: check
+      shell: bash
+      run: bash "$GITHUB_ACTION_PATH/../scripts/lock-check.sh"
+    - name: Update lockfile
+      if: steps.check.outputs.stale == 'true'
+      shell: bash
+      env:
+        BOT_NAME: ${{ inputs.bot-name }}
+        BOT_EMAIL: ${{ inputs.bot-email }}
+      run: bash "$GITHUB_ACTION_PATH/../scripts/update-lock.sh"
+    - name: Export lockfile patch
+      if: steps.check.outputs.stale == 'true'
+      shell: bash
+      env:
+        PR_NUMBER: ${{ github.event.pull_request.number }}
+        HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+      run: bash "$GITHUB_ACTION_PATH/../scripts/export-patch.sh" "$RUNNER_TEMP/pixi-lock"
+    - name: Upload lockfile patch
+      if: steps.check.outputs.stale == 'true'
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: pixi-lock
+        path: ${{ runner.temp }}/pixi-lock/
+        if-no-files-found: error
+        retention-days: 1
+    - name: Fail on stale lockfile
+      if: steps.check.outputs.stale == 'true'
+      shell: bash
+      run: |
+        echo "::error file=pixi.lock::pixi.lock is out of date. The Pixi lock push workflow will commit a regenerated pixi.lock to this branch if maintainers can edit it. On a fork PR, checks on that commit may need a maintainer's approval to run; on a same-repository PR, they run only after you push another commit, or close and reopen the PR. Otherwise, run \`pixi lock\` and commit the result."
+        exit 1

@@ -1,0 +1,16 @@
+[workspace]
+name = "pixi-lock-action"
+channels = ["conda-forge"]
+platforms = ["linux-64"]
+
+[dependencies]
+python = "3.14.*"
+pytest = "*"
+pytest-cov = "*"
+git = "*"
+jq = "*"
+unzip = "*"
+shellcheck = "*"
+
+[tasks]
+test = "pytest --cov=tests --cov-report=term-missing"

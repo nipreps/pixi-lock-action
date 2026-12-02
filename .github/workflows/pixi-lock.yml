@@ -1,0 +1,30 @@
+name: Pixi lock
+
+on:
+  pull_request:
+    paths:
+      - pixi.toml
+      - pyproject.toml
+      - pixi.lock
+      - check/**
+      - scripts/**
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  check-lockfile:
+    runs-on: ubuntu-slim
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: ./check # zizmor: ignore[self-repository]
+        with:
+          bot-name: nipreps[bot]
+          bot-email: bot@nipreps.org
