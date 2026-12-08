@@ -10,6 +10,7 @@ from conftest import ROOT, git, read_outputs, run_script
 pytestmark = pytest.mark.network
 
 FIXTURE = ROOT / "tests" / "fixtures" / "project"
+GIT_DEP_FIXTURE = ROOT / "tests" / "fixtures" / "git-dependency"
 
 
 def _find_pixi() -> Path:
@@ -40,6 +41,21 @@ def stale_repo(git_repo: Path, pixi_env: dict[str, str]) -> tuple[Path, str]:
     with (git_repo / "pixi.toml").open("a") as f:
         f.write('zlib = "*"\n')
     git(git_repo, "commit", "-q", "-am", "add dependency")
+    return git_repo, git(git_repo, "rev-parse", "HEAD")
+
+
+@pytest.fixture
+def git_dep_repo(git_repo: Path, pixi_env: dict[str, str]) -> tuple[Path, str]:
+    """A repository with a git PyPI dependency and a current lock.
+
+    Returns the repository and the SHA of its head commit.
+    """
+    shutil.copy(GIT_DEP_FIXTURE / "pixi.toml", git_repo / "pixi.toml")
+    subprocess.run([pixi_env["PIXI"], "lock"], cwd=git_repo, check=True, capture_output=True)
+    # A CI checkout is fresh: .pixi/ must not exist before update-lock.sh runs pixi.
+    shutil.rmtree(git_repo / ".pixi", ignore_errors=True)
+    git(git_repo, "add", "pixi.toml", "pixi.lock")
+    git(git_repo, "commit", "-q", "-m", "add project")
     return git_repo, git(git_repo, "rev-parse", "HEAD")
 
 
@@ -132,4 +148,31 @@ def test_binary_attribute_roundtrip(stale_repo, pixi_env, patch_dir):
         result = run_script(script, *args, env={**env, **extra}, cwd=repo)
         assert result.returncode == 0, result.stdout + result.stderr
 
+    _push_side(repo, head, patch_dir, pixi_env)
+
+
+def test_git_dependency_roundtrip(git_dep_repo, pixi_env, patch_dir):
+    repo, _ = git_dep_repo
+    manifest = repo / "pixi.toml"
+    manifest.write_text(
+        manifest.read_text().replace('python = "3.13.*"\n', 'python = "3.13.*"\nzlib = "*"\n')
+    )
+    git(repo, "commit", "-q", "-am", "add zlib")
+    head = git(repo, "rev-parse", "HEAD")
+    env = {**pixi_env, "BOT_NAME": "Bot", "BOT_EMAIL": "bot@example.com"}
+    # pixi only creates .pixi/ for a git dependency when its cache is cold, as on a CI runner.
+    cold = {**env, "PIXI_CACHE_DIR": str(patch_dir.parent / "pixi-cache")}
+
+    result = run_script("update-lock.sh", env=cold, cwd=repo)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert git(repo, "diff", "--name-only", "HEAD~1", "HEAD") == "pixi.lock"
+    assert git(repo, "status", "--porcelain") == ""
+
+    result = run_script(
+        "export-patch.sh",
+        str(patch_dir),
+        env={**env, "HEAD_SHA": head, "PR_NUMBER": "42"},
+        cwd=repo,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
     _push_side(repo, head, patch_dir, pixi_env)
