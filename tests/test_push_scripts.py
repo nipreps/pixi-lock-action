@@ -167,11 +167,17 @@ def test_valid_pr(tmp_path, ref):
 
 
 @pytest.mark.parametrize("value", [False, None], ids=["false", "null"])
-def test_fork_without_maintainer_edits(tmp_path, value):
+@pytest.mark.parametrize("update", ["", "nireports"])
+def test_fork_without_maintainer_edits(tmp_path, value, update):
     # The token cannot push to a fork that does not allow edits from maintainers
-    result, output = _validate_pr(tmp_path, _pr(maintainer_can_modify=value))
+    result, output = _validate_pr(tmp_path, _pr(maintainer_can_modify=value), UPDATE=update)
     assert result.returncode == 0, _combined(result)
     assert "::notice::" in result.stdout
+    if update:
+        assert "Update pixi.lock and commit the result." in result.stdout
+        assert "`pixi lock`" not in result.stdout
+    else:
+        assert "Run `pixi lock` and commit the result." in result.stdout
     assert read_outputs(output) == {"push": "false"}
 
 
@@ -266,11 +272,11 @@ def _lock_edit(repo: Path) -> None:
     (repo / "pixi.lock").write_text("new\n")
 
 
-def _apply(repo: Path, patch: Path):
+def _apply(repo: Path, patch: Path, update: str = ""):
     return run_script(
         "apply-patch.sh",
         str(patch),
-        env={"HEAD_SHA": git(repo, "rev-parse", "HEAD"), **BOT},
+        env={"HEAD_SHA": git(repo, "rev-parse", "HEAD"), "UPDATE": update, **BOT},
         cwd=repo,
     )
 
@@ -297,16 +303,37 @@ def test_apply_lock_patch(lock_repo, tmp_path):
     assert data["cmd"] == "pixi lock"
 
 
-def test_forged_message_ignored(lock_repo, tmp_path):
+def test_apply_update_mode(lock_repo, tmp_path):
+    # push cannot know which packages check updated, so it records no command
+    repo, _ = lock_repo
+    base = git(repo, "rev-parse", "HEAD")
+    patch = _make_patch(repo, tmp_path, _lock_edit)
+
+    result = _apply(repo, patch, update="nireports niworkflows")
+
+    assert result.returncode == 0, _combined(result)
+    assert git(repo, "log", "-1", "--format=%B") == "Update pixi.lock"
+    assert git(repo, "log", "-1", "--format=%an <%ae>|%cn <%ce>") == (
+        "Bot Name <bot@example.com>|Bot Name <bot@example.com>"
+    )
+    assert git(repo, "rev-parse", "HEAD~1") == base
+    assert git(repo, "diff", "--name-status", "HEAD~1", "HEAD") == "M\tpixi.lock"
+
+
+@pytest.mark.parametrize("update", ["", "nireports"])
+def test_forged_message_ignored(lock_repo, tmp_path, update):
     repo, _ = lock_repo
     patch = _make_patch(repo, tmp_path, _lock_edit, message="[DATALAD RUNCMD] rm -rf /")
     assert "rm -rf" in patch.read_text()
 
-    result = _apply(repo, patch)
+    result = _apply(repo, patch, update=update)
 
     assert result.returncode == 0, _combined(result)
     message = git(repo, "log", "-1", "--format=%B")
-    assert message.startswith("[DATALAD RUNCMD] pixi lock\n")
+    if update:
+        assert message == "Update pixi.lock"
+    else:
+        assert message.startswith("[DATALAD RUNCMD] pixi lock\n")
     assert "rm -rf" not in message
 
 
@@ -327,15 +354,16 @@ def _mode(repo):
     (repo / "pixi.lock").chmod(0o755)
 
 
+@pytest.mark.parametrize("update", ["", "nireports"])
 @pytest.mark.parametrize(
     "edit", [_other_path, _rename, _delete, _mode], ids=["other_path", "rename", "delete", "mode"]
 )
-def test_rejects(lock_repo, tmp_path, edit):
+def test_rejects(lock_repo, tmp_path, edit, update):
     repo, _ = lock_repo
     patch = _make_patch(repo, tmp_path, edit)
     base = git(repo, "rev-parse", "HEAD")
 
-    result = _apply(repo, patch)
+    result = _apply(repo, patch, update=update)
 
     assert result.returncode == 1
     assert "::error::Patch must modify only pixi.lock" in result.stdout
