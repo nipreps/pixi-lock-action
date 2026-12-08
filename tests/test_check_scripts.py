@@ -191,3 +191,19 @@ def test_update_lock_rejects_names(git_repo, tmp_path, name):
     assert name not in result.stdout + result.stderr
     assert not log.exists()
     assert git(git_repo, "rev-parse", "HEAD") == head
+
+
+def test_update_lock_rejects_blank(git_repo, tmp_path):
+    _update_repo(git_repo)
+    head = git(git_repo, "rev-parse", "HEAD")
+    fake, log = _logging_pixi(tmp_path, commit=True)
+
+    result = run_script(
+        "update-lock.sh", env=_update_env(fake, tmp_path / "out", " \n"), cwd=git_repo
+    )
+
+    assert result.returncode == 1
+    assert "::error::" in result.stdout
+    assert "update" in result.stdout
+    assert not log.exists()
+    assert git(git_repo, "rev-parse", "HEAD") == head
