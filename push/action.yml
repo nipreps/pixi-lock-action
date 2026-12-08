@@ -10,6 +10,11 @@ inputs:
   bot-email:
     description: Git author and committer email for the lock update commit.
     default: 41898282+github-actions[bot]@users.noreply.github.com
+  update:
+    description: >-
+      Packages the check action keeps current. Set it when check sets it; the
+      names are not used.
+    default: ""
 runs:
   using: composite
   steps:
@@ -51,6 +56,7 @@ runs:
         RUN_HEAD_REPO: ${{ github.event.workflow_run.head_repository.full_name }}
         RUN_HEAD_BRANCH: ${{ github.event.workflow_run.head_branch }}
         PR_NUMBER: ${{ steps.artifact.outputs.pr_number }}
+        UPDATE: ${{ inputs.update }}
       run: bash "$RUNNER_TEMP/pixi-lock-action-scripts/validate-pr.sh" "$RUNNER_TEMP/pr.json"
     - name: Checkout pull request
       if: steps.pr.outputs.push == 'true'
@@ -66,6 +72,7 @@ runs:
         HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
         BOT_NAME: ${{ inputs.bot-name }}
         BOT_EMAIL: ${{ inputs.bot-email }}
+        UPDATE: ${{ inputs.update }}
       run: bash "$RUNNER_TEMP/pixi-lock-action-scripts/apply-patch.sh" "$RUNNER_TEMP/pixi-lock.patch"
     - name: Push lockfile commit
       if: steps.pr.outputs.push == 'true'

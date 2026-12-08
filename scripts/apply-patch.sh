@@ -4,7 +4,9 @@
 # authored and committed by the bot. Only the patch's diff is used; its author
 # and message are ignored, because a forged datalad record would run on
 # `datalad rerun`. Nothing derived from the patch is printed.
-# Env: HEAD_SHA, BOT_NAME, BOT_EMAIL.
+# In update mode (UPDATE non-empty) the commit has no datalad record: push
+# cannot know which package list check ran, so a record could be wrong.
+# Env: HEAD_SHA, BOT_NAME, BOT_EMAIL, UPDATE (optional; only whether it is set).
 set -euo pipefail
 
 patch="$1"
@@ -28,8 +30,11 @@ if ! git apply --index "$patch" 2> /dev/null; then
     exit 1
 fi
 
-message=$(
-    cat << 'EOF2'
+if [[ -n "${UPDATE:-}" ]]; then
+    message="Update pixi.lock"
+else
+    message=$(
+        cat << 'EOF2'
 [DATALAD RUNCMD] pixi lock
 
 === Do not change lines below ===
@@ -49,9 +54,10 @@ message=$(
 }
 ^^^ Do not change lines above ^^^
 EOF2
-)
-git -c user.name="$BOT_NAME" -c user.email="$BOT_EMAIL" \
-    commit -q -m "${message//@MANIFEST@/$manifest}"
+    )
+    message="${message//@MANIFEST@/$manifest}"
+fi
+git -c user.name="$BOT_NAME" -c user.email="$BOT_EMAIL" commit -q -m "$message"
 
 # Re-check the commit: one commit on the PR head,
 # changing only the content of pixi.lock

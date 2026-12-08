@@ -4,7 +4,8 @@
 # push=true, head_ref and clone_url to $GITHUB_OUTPUT, or push=false if the
 # token cannot push to the head. Values from the API are untrusted
 # and never printed.
-# Env: RUN_HEAD_SHA, RUN_HEAD_REPO, RUN_HEAD_BRANCH, PR_NUMBER.
+# Env: RUN_HEAD_SHA, RUN_HEAD_REPO, RUN_HEAD_BRANCH, PR_NUMBER,
+# UPDATE (optional; only whether it is set).
 set -euo pipefail
 
 pr_json="$1"
@@ -51,7 +52,12 @@ if ! [[ "$clone_url" =~ ^https://github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+\.gi
 fi
 # GITHUB_TOKEN can push to a fork only if it allows edits from maintainers
 if [[ "$head_repo" != "$base_repo" && "$maintainer_can_modify" != true ]]; then
-    echo "::notice::PR #$PR_NUMBER does not allow edits from maintainers, so pixi.lock is not pushed. Run \`pixi lock\` and commit the result."
+    if [[ -n "${UPDATE:-}" ]]; then
+        todo="Update pixi.lock"
+    else
+        todo="Run \`pixi lock\`"
+    fi
+    echo "::notice::PR #$PR_NUMBER does not allow edits from maintainers, so pixi.lock is not pushed. $todo and commit the result."
     echo "push=false" >> "$GITHUB_OUTPUT"
     exit 0
 fi
